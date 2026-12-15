@@ -13,7 +13,7 @@ function getUtm(lead) {
 // created_at — UTC із SQLite; дата й час за Києвом
 const fmtDate = s => (s ? formatDateTimeKyiv(s) || String(s) : '')
 
-const TYPE_LABEL = { order: 'Замовлення', consultation: 'Консультація', dealer: 'Дилер', telegram: 'Telegram-чат' }
+const TYPE_LABEL = { order: 'Замовлення', consultation: 'Консультація', dealer: 'Дилер', telegram: 'Telegram-чат', telegram_tj: 'Telegram-чат · TJ' }
 
 // Статус атрибуції звернення в Telegram (backend/routes/tg.js)
 const TG_STATUS = {
@@ -30,14 +30,16 @@ export default function AdminUTM() {
   const [q, setQ] = useState('')
   const [onlyUtm, setOnlyUtm] = useState(false)
   const [tgLeads, setTgLeads] = useState([])
-  const [tgStats, setTgStats] = useState(null)
+  const [tgStats, setTgStats] = useState([])
 
   // Звернення в Telegram-чаті з атрибуцією (TELEGRAM-ATTRIBUTION-TZ.md)
   useEffect(() => {
     if (import.meta.env.VITE_BASE_URL !== '/') return
     const h = authHeaders ? authHeaders() : {}
     fetch('/api/tg/leads', { headers: h }).then(r => (r.ok ? r.json() : [])).then(setTgLeads).catch(() => {})
-    fetch('/api/tg/stats?days=30', { headers: h }).then(r => (r.ok ? r.json() : null)).then(setTgStats).catch(() => {})
+    Promise.all(['termojet', 'tjheatpump'].map(site =>
+      fetch(`/api/tg/stats?days=30&site=${site}`, { headers: h }).then(r => (r.ok ? r.json() : null)).catch(() => null)
+    )).then(list => setTgStats(list.filter(Boolean)))
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const rows = useMemo(() => {
@@ -61,7 +63,7 @@ export default function AdminUTM() {
     const tg = tgLeads.filter(l => l.lead_at).map(l => {
       const u = l.utm || {}
       return {
-        type: 'telegram',
+        type: l.site === 'tjheatpump' ? 'telegram_tj' : 'telegram',
         date: l.lead_at,
         name: l.tg_name || (l.tg_username ? '@' + l.tg_username : `TG ${l.tg_user_id}`),
         phone: l.phone || '',
@@ -123,9 +125,9 @@ export default function AdminUTM() {
         <div className="bg-white border border-gray-100 rounded-xl p-4"><div className="text-2xl font-bold">{rows.length ? Math.round(withUtm / rows.length * 100) : 0}%</div><div className="text-xs text-gray-500">Покриття UTM</div></div>
       </div>
 
-      {tgStats && (
-        <div className="mb-5 bg-white border border-gray-100 rounded-xl p-4">
-          <div className="flex items-center gap-2 text-sm font-semibold mb-3"><Send size={15} className="text-[#229ED9]" /> Telegram-чат · воронка за {tgStats.days} днів</div>
+      {tgStats.map(tgStats => (
+        <div key={tgStats.site} className="mb-5 bg-white border border-gray-100 rounded-xl p-4">
+          <div className="flex items-center gap-2 text-sm font-semibold mb-3"><Send size={15} className="text-[#229ED9]" /> Telegram-чат {tgStats.site === 'tjheatpump' ? '· tjheatpump.com.ua' : '· termojet.com.ua'} · воронка за {tgStats.days} днів</div>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
             {[
               [tgStats.clicks, 'Натискань кнопки'],
@@ -137,7 +139,7 @@ export default function AdminUTM() {
             ))}
           </div>
         </div>
-      )}
+      ))}
 
       {/* Controls */}
       <div className="flex flex-wrap items-center gap-3 mb-4">
@@ -179,7 +181,7 @@ export default function AdminUTM() {
                 <td className="px-3 py-2.5">
                   <div className="font-medium text-gray-900">{r.name || '—'}</div>
                   <div className="text-xs text-gray-400">{[r.phone, r.email].filter(Boolean).join(' · ')}</div>
-                  {r.type === 'telegram' && (
+                  {r.type.startsWith('telegram') && (
                     <div className="text-xs text-gray-500 mt-0.5">📊 {r.tgSource}{r.tgPage ? ` · ${r.tgPage}` : ''} <span className="text-gray-300">({r.tgStatus})</span></div>
                   )}
                 </td>

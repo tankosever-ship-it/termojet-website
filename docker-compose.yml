@@ -37,6 +37,9 @@ services:
       - TG_BOT_USERNAME=${TG_BOT_USERNAME:-termojet_ua_bot}
       - GA4_MEASUREMENT_ID=${GA4_MEASUREMENT_ID:-}
       - GA4_API_SECRET=${GA4_API_SECRET:-}
+      # GA4 tjheatpump.com.ua (звернення в Telegram з кнопки TJ-сайту йдуть у його GA4)
+      - GA4_TJ_MEASUREMENT_ID=${GA4_TJ_MEASUREMENT_ID:-}
+      - GA4_TJ_API_SECRET=${GA4_TJ_API_SECRET:-}
       # CORS allowlist override (comma-separated). Defaults in server.js cover the domain + current IP.
       - CORS_ORIGINS=${CORS_ORIGINS:-}
       # Nova Poshta API key (кабінет НП → Налаштування → Безпека → Ключі API).

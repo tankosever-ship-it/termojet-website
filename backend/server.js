@@ -71,9 +71,13 @@ const corsAllowed = process.env.CORS_ORIGINS
       'http://49.13.154.30:8080',
       'http://localhost:5173',
     ]
-app.use(cors({
-  origin: (o, cb) => cb(null, !o || corsAllowed.includes(o)),
-  credentials: true,
+// Кнопка Telegram на tjheatpump.com.ua створює токен атрибуції тут (спільний бот і база,
+// routes/tg.js) — для цього сайту відкрито лише POST /api/tg/click, решта API як і раніше.
+const TG_CLICK_ORIGINS = ['https://tjheatpump.com.ua', 'https://www.tjheatpump.com.ua']
+app.use(cors((req, cb) => {
+  const o = req.header('Origin')
+  const ok = !o || corsAllowed.includes(o) || (req.path === '/api/tg/click' && TG_CLICK_ORIGINS.includes(o))
+  cb(null, { origin: ok, credentials: true })
 }))
 app.use(express.json({ limit: '10mb' }))
 app.use(express.urlencoded({ extended: true }))

@@ -20,20 +20,33 @@ const router = express.Router()
 
 const BOT_USERNAME = process.env.TG_BOT_USERNAME || 'termojet_ua_bot'
 const ATTR_SECRET = process.env.TG_ATTR_SECRET || ''
-const GA4_ID = process.env.GA4_MEASUREMENT_ID || ''
-const GA4_SECRET = process.env.GA4_API_SECRET || ''
 const CRM_URL = process.env.CRM_LEADS_URL || 'https://crm.tjheatpump.com.ua/api/leads'
 const CRM_SECRET = process.env.CRM_LEAD_SECRET || ''
 
-const TOKEN_PREFIX = 'tmj_'
-const TOKEN_RE = /^tmj_[A-Za-z0-9_-]{22}$/
+// Спільний бот обслуговує два сайти; сайт звернення визначає префікс токена.
+const SITES = {
+  termojet: {
+    prefix: 'tmj_', url: 'https://termojet.com.ua', host: 'termojet.com.ua',
+    langs: ['uk', 'en', 'pl', 'ro', 'de', 'fr'],
+    title: '🔵 <b>Termojet — звернення в Telegram</b>',
+    ga4: { id: process.env.GA4_MEASUREMENT_ID || '', secret: process.env.GA4_API_SECRET || '' },
+    thread: undefined, // дефолтний топік notifyLead — 🔵 169
+  },
+  tjheatpump: {
+    prefix: 'tjh_', url: 'https://tjheatpump.com.ua', host: 'tjheatpump.com.ua',
+    langs: ['uk', 'en'],
+    title: '🟠 <b>TJ Heat Pumps — звернення в Telegram</b>',
+    ga4: { id: process.env.GA4_TJ_MEASUREMENT_ID || '', secret: process.env.GA4_TJ_API_SECRET || '' },
+    thread: process.env.TELEGRAM_TJ_THREAD_ID || '168',
+  },
+}
+const siteOf = key => SITES[key] || SITES.termojet
+const TOKEN_RE = /^(tmj|tjh)_[A-Za-z0-9_-]{22}$/
 const TOKEN_TTL_DAYS = 30
 const CLICK_RETENTION_DAYS = 90 // натискання без звернення
-const SITE = 'https://termojet.com.ua'
 
 const UTM_KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_id', 'utm_content', 'utm_term']
 const AD_ID_KEYS = ['gclid', 'gbraid', 'wbraid', 'fbclid']
-const LANGS = ['uk', 'en', 'pl', 'ro', 'de', 'fr']
 
 // ── Очищення вхідних даних ───────────────────────────────────────────────────
 function clean(v, max = 200) {
@@ -94,7 +107,7 @@ function eventIso(at) {
 function hostOf(url) { try { return new URL(url).hostname.replace(/^www\./, '') } catch { return '' } }
 
 // Повертає { source, campaign } для «дотику» або null, якщо даних немає взагалі.
-function describeTouch(t) {
+function describeTouch(t, site) {
   if (!t || typeof t !== 'object') return null
   const utm = t.utm || {}, ids = t.ids || {}
   if (utm.utm_source || utm.utm_medium || utm.utm_campaign) {
@@ -106,7 +119,7 @@ function describeTouch(t) {
   if (ids.gclid || ids.gbraid || ids.wbraid) return { source: 'Google Ads (автомітка gclid, без UTM)', campaign: '' }
   if (ids.fbclid) return { source: 'Facebook/Instagram (fbclid, без UTM)', campaign: '' }
   const ref = hostOf(t.referrer)
-  if (ref && ref !== 'termojet.com.ua') return { source: `перехід з ${ref}`, campaign: '' }
+  if (ref && ref !== siteOf(site).host) return { source: `перехід з ${ref}`, campaign: '' }
   return null
 }
 
@@ -124,9 +137,9 @@ function attribution(lead, click) {
     return { confirmed: false, source: statusText[lead.attribution_status] || 'джерело не визначено', campaign: '', page: '' }
   }
   const session = { landing: click.landing_url, referrer: click.referrer, utm: parseJSON(click.utm), ids: parseJSON(click.ad_ids) }
-  const cur = describeTouch(session)
-  const last = describeTouch(parseJSON(click.last_touch))
-  const first = describeTouch(parseJSON(click.first_touch))
+  const cur = describeTouch(session, lead.site)
+  const last = describeTouch(parseJSON(click.last_touch), lead.site)
+  const first = describeTouch(parseJSON(click.first_touch), lead.site)
   let source, campaign = ''
   if (cur) ({ source, campaign } = cur)
   else if (last) { source = `прямий захід (раніше: ${last.source})`; campaign = last.campaign }
@@ -143,13 +156,13 @@ function attribution(lead, click) {
 
 // Сторінка для менеджера: «головна» замість «/», посилання, по якому можна клікнути
 const LANG_PREFIX = /^\/(en|pl|ro|de|fr)\/?$/
-function pageLink(path) {
+function pageLink(path, site) {
   if (!path) return ''
   let label
   if (path === '/') label = 'головна'
   else if (LANG_PREFIX.test(path)) label = `головна (${path.replace(/\//g, '').toUpperCase()})`
   else { try { label = decodeURIComponent(path) } catch { label = path } }
-  return `<a href="${esc(SITE + path)}">${esc(label)}</a>`
+  return `<a href="${esc(siteOf(site).url + path)}">${esc(label)}</a>`
 }
 
 const SERVICE_TEXT = { consult: 'Консультація', write_manager: 'Написати менеджеру' }
@@ -157,8 +170,8 @@ const SERVICE_TEXT = { consult: 'Консультація', write_manager: 'На
 function managerCard(lead, a) {
   const lines = [`📊 <b>Звідки клієнт</b> · звернення #${lead.id}`, `Джерело: ${esc(a.source)}`]
   if (a.campaign) lines.push(`Кампанія: ${esc(a.campaign)}`)
-  if (a.page) lines.push(`Кнопка на сторінці: ${pageLink(a.page)}`)
-  if (a.landing && a.landing !== a.page) lines.push(`Вхід на сайт: ${pageLink(a.landing)}`)
+  if (a.page) lines.push(`Кнопка на сторінці: ${pageLink(a.page, lead.site)}`)
+  if (a.landing && a.landing !== a.page) lines.push(`Вхід на сайт: ${pageLink(a.landing, lead.site)}`)
   if (a.first) lines.push(`Перший візит: ${esc(a.first)}`)
   return lines.join('\n')
 }
@@ -166,13 +179,13 @@ function managerCard(lead, a) {
 function summaryText(lead, a) {
   const who = [lead.tg_name, lead.tg_username ? '@' + lead.tg_username : ''].filter(Boolean).join(' ') || `id ${lead.tg_user_id}`
   const lines = [
-    `🔵 <b>Termojet — звернення в Telegram</b> #${lead.id}`,
+    `${siteOf(lead.site).title} #${lead.id}`,
     `🕒 ${new Date(lead.lead_at || lead.start_at).toLocaleString('uk-UA', { timeZone: 'Europe/Kyiv' })}`,
     `👤 ${esc(who)}${lead.phone ? ' · 📞 ' + esc(lead.phone) : ''}`,
     `📊 ${esc(a.source)}`,
   ]
   if (a.campaign) lines.push(`🎯 ${esc(a.campaign)}`)
-  if (a.page) lines.push(`📄 ${pageLink(a.page)}`)
+  if (a.page) lines.push(`📄 ${pageLink(a.page, lead.site)}`)
   if (lead.service) lines.push(`🧩 ${esc(SERVICE_TEXT[lead.service] || lead.service)}`)
   return lines.join('\n')
 }
@@ -180,6 +193,7 @@ function summaryText(lead, a) {
 // ── GA4 Measurement Protocol ─────────────────────────────────────────────────
 // Лише коли є справжній client_id із сайту — штучний не створюємо (ТЗ, розд. 9).
 async function sendGA4(name, click, lead, atIso) {
+  const { id: GA4_ID, secret: GA4_SECRET } = siteOf(lead.site).ga4
   if (!GA4_ID || !GA4_SECRET || !click || !click.ga_client_id) return false
   const params = {
     engagement_time_msec: 1,
@@ -257,7 +271,7 @@ async function runCRM(leadId, attempt) {
       `Звернення в Telegram #${lead.id}${lead.tg_username ? ' · @' + lead.tg_username : ''} · TG ID ${lead.tg_user_id}`,
       `Джерело: ${a.source}`,
       a.campaign && `Кампанія: ${a.campaign}`,
-      a.page && `Сторінка: ${SITE}${a.page}`,
+      a.page && `Сторінка: ${siteOf(lead.site).url}${a.page}`,
       Object.keys(utm).length && `UTM: ${Object.entries(utm).map(([k, v]) => `${k.replace('utm_', '')}=${v}`).join(' · ')}`,
       Object.keys(ids).length && `Рекламні id: ${Object.entries(ids).map(([k, v]) => `${k}=${v}`).join(' · ')}`,
       lead.service && `Послуга: ${SERVICE_TEXT[lead.service] || lead.service}`,
@@ -268,7 +282,7 @@ async function runCRM(leadId, attempt) {
         name: lead.tg_name || (lead.tg_username ? '@' + lead.tg_username : `Telegram ${lead.tg_user_id}`),
         phone: lead.phone || '',
         email: '',
-        source: `termojet.com.ua · Telegram${utm.utm_source ? ` · ${utm.utm_source}` : ''}`,
+        source: `${siteOf(lead.site).host} · Telegram${utm.utm_source ? ` · ${utm.utm_source}` : ''}`,
         message: msg,
       })
       db.prepare("UPDATE tg_leads SET crm_synced_at = ?, crm_error = '' WHERE id = ?").run(nowIso(), leadId)
@@ -276,7 +290,10 @@ async function runCRM(leadId, attempt) {
       db.prepare('UPDATE tg_leads SET crm_error = ? WHERE id = ?').run(clean(e.message, 200), leadId)
       crmInFlight.delete(leadId)
       if (attempt + 1 < CRM_RETRY_MS.length) syncCRM(leadId, CRM_RETRY_MS[attempt + 1], attempt + 1)
-      else notifyLead(`⚠️ Звернення в Telegram #${leadId} не потрапило в CRM після ${CRM_RETRY_MS.length} спроб (${esc(e.message)}). Дані збережено на сайті: /admin/utm`)
+      else {
+        const l = db.prepare('SELECT site FROM tg_leads WHERE id = ?').get(leadId) || {}
+        notifyLead(`⚠️ Звернення в Telegram #${leadId} не потрапило в CRM після ${CRM_RETRY_MS.length} спроб (${esc(e.message)}). Дані збережено: termojet.com.ua/admin/utm`, siteOf(l.site).thread)
+      }
     }
   } finally {
     crmInFlight.delete(leadId)
@@ -309,17 +326,19 @@ function requireBot(req, res, next) {
 router.post('/click', (req, res) => {
   const b = req.body || {}
   const session = cleanTouch(b.session)
-  const token = TOKEN_PREFIX + crypto.randomBytes(16).toString('base64url')
+  const siteKey = SITES[b.site] ? b.site : 'termojet'
+  const site = SITES[siteKey]
+  const token = site.prefix + crypto.randomBytes(16).toString('base64url')
   const now = new Date()
   const gaClient = clean(b.ga_client_id, 60)
   const gaSession = clean(b.ga_session_id, 30)
   db.prepare(`
-    INSERT INTO tg_clicks (token, created_at, expires_at, lang, placement, page_url, landing_url, referrer,
+    INSERT INTO tg_clicks (token, site, created_at, expires_at, lang, placement, page_url, landing_url, referrer,
       utm, ad_ids, first_touch, last_touch, ga_client_id, ga_session_id, event_id, user_agent)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
-    token, now.toISOString(), new Date(now.getTime() + TOKEN_TTL_DAYS * 864e5).toISOString(),
-    LANGS.includes(b.lang) ? b.lang : '',
+    token, siteKey, now.toISOString(), new Date(now.getTime() + TOKEN_TTL_DAYS * 864e5).toISOString(),
+    site.langs.includes(b.lang) ? b.lang : '',
     clean(b.placement, 40),
     cleanUrl(b.page_url),
     session.landing || '', session.referrer || '',
@@ -342,14 +361,16 @@ router.post('/start', requireBot, (req, res) => {
   const raw = clean(b.token, 64)
   const name = clean(b.name, 120)
   const username = clean(b.username, 64).replace(/^@/, '')
+  // Сайт для звернення без токена (?start=termojet / ?start=tjheatpump); з токеном — сайт натискання
+  const botSite = SITES[b.site] ? b.site : 'termojet'
 
   const result = db.transaction(() => {
     if (seen('start', b.update_id)) return { duplicate: true }
-    const create = (status, clickId) => {
+    const create = (status, clickId, site = botSite) => {
       const r = db.prepare(`
-        INSERT INTO tg_leads (click_id, attribution_status, tg_user_id, tg_name, tg_username, start_at)
-        VALUES (?, ?, ?, ?, ?, ?)
-      `).run(clickId, status, tgUserId, name, username, at)
+        INSERT INTO tg_leads (click_id, site, attribution_status, tg_user_id, tg_name, tg_username, start_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+      `).run(clickId, site, status, tgUserId, name, username, at)
       return { lead: db.prepare('SELECT * FROM tg_leads WHERE id = ?').get(r.lastInsertRowid), isNew: true }
     }
     if (raw) {
@@ -361,10 +382,10 @@ router.post('/start', requireBot, (req, res) => {
         const lead = db.prepare('SELECT * FROM tg_leads WHERE click_id = ?').get(click.id)
         if (lead) return { lead, isNew: false }
       }
-      if (click.used_by_tg_id && click.used_by_tg_id !== tgUserId) return create('reused_token', null)
-      if (Date.parse(click.expires_at) < Date.parse(at)) return create('expired', null)
+      if (click.used_by_tg_id && click.used_by_tg_id !== tgUserId) return create('reused_token', null, click.site)
+      if (Date.parse(click.expires_at) < Date.parse(at)) return create('expired', null, click.site)
       db.prepare('UPDATE tg_clicks SET used_by_tg_id = ?, used_at = ? WHERE id = ?').run(tgUserId, at, click.id)
-      return create('confirmed', click.id)
+      return create('confirmed', click.id, click.site)
     }
     // /start без токена: існуючий клієнт → без нового звернення (це не новий перехід)
     const prev = latestLead(tgUserId)
@@ -387,7 +408,7 @@ router.post('/start', requireBot, (req, res) => {
     gaInBackground('telegram_start', 'ga_start_sent', lead, click, at)
   }
   const click = lead.click_id ? db.prepare('SELECT lang FROM tg_clicks WHERE id = ?').get(lead.click_id) : null
-  res.json({ lead_id: lead.id, attribution_status: lead.attribution_status, is_new: isNew, lang: click ? click.lang : '' })
+  res.json({ lead_id: lead.id, site: lead.site, attribution_status: lead.attribution_status, is_new: isNew, lang: click ? click.lang : '' })
 })
 
 // ── Бот: перша змістовна дія ─────────────────────────────────────────────────
@@ -418,7 +439,7 @@ router.post('/lead', requireBot, (req, res) => {
   gaInBackground('telegram_lead', 'ga_lead_sent', fresh, click, at)
   syncCRM(fresh.id, fresh.phone ? 0 : CRM_WAIT_PHONE_MS)
 
-  res.json({ first: true, lead_id: fresh.id, card: managerCard(fresh, a), summary: summaryText(fresh, a) })
+  res.json({ first: true, lead_id: fresh.id, site: fresh.site, card: managerCard(fresh, a), summary: summaryText(fresh, a) })
 })
 
 // ── Бот: номер телефону ──────────────────────────────────────────────────────
@@ -450,7 +471,7 @@ router.get('/leads', requireAdmin, (req, res) => {
   res.json(rows.map(r => {
     const a = attribution(r, r.click_at ? { ...r, ga_client_id: '' } : null)
     return {
-      id: r.id, created_at: r.start_at, lead_at: r.lead_at, status: r.attribution_status,
+      id: r.id, site: r.site, created_at: r.start_at, lead_at: r.lead_at, status: r.attribution_status,
       tg_user_id: r.tg_user_id, tg_name: r.tg_name, tg_username: r.tg_username, phone: r.phone,
       msg_type: r.first_msg_type, service: r.service, lang: r.lang || '', placement: r.placement || '',
       page: a.page || '', source: a.source, campaign: a.campaign,
@@ -463,9 +484,10 @@ router.get('/leads', requireAdmin, (req, res) => {
 router.get('/stats', requireAdmin, (req, res) => {
   const days = Math.min(Math.max(parseInt(req.query.days, 10) || 30, 1), 365)
   const since = new Date(Date.now() - days * 864e5).toISOString()
-  const one = (sql) => db.prepare(sql).get(since).c
+  const site = SITES[req.query.site] ? req.query.site : 'termojet'
+  const one = (sql) => db.prepare(sql + ' AND site = ?').get(since, site).c
   res.json({
-    days,
+    days, site,
     clicks: one('SELECT COUNT(*) c FROM tg_clicks WHERE created_at >= ?'),
     starts: one('SELECT COUNT(*) c FROM tg_leads WHERE start_at >= ?'),
     starts_attributed: one("SELECT COUNT(*) c FROM tg_leads WHERE start_at >= ? AND attribution_status = 'confirmed'"),

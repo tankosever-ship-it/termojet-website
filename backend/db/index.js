@@ -497,6 +497,11 @@ function setupTelegramAttribution() {
       created_at  TEXT NOT NULL
     );
   `)
+  // Сайт звернення: спільний бот обслуговує termojet і tjheatpump (15.12.2026)
+  for (const t of ['tg_clicks', 'tg_leads']) {
+    const cols = db.prepare(`PRAGMA table_info(${t})`).all().map(c => c.name)
+    if (!cols.includes('site')) db.exec(`ALTER TABLE ${t} ADD COLUMN site TEXT NOT NULL DEFAULT 'termojet'`)
+  }
 }
 
 module.exports = db
