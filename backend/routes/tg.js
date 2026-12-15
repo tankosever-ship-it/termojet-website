@@ -141,13 +141,24 @@ function attribution(lead, click) {
   }
 }
 
+// Сторінка для менеджера: «головна» замість «/», посилання, по якому можна клікнути
+const LANG_PREFIX = /^\/(en|pl|ro|de|fr)\/?$/
+function pageLink(path) {
+  if (!path) return ''
+  let label
+  if (path === '/') label = 'головна'
+  else if (LANG_PREFIX.test(path)) label = `головна (${path.replace(/\//g, '').toUpperCase()})`
+  else { try { label = decodeURIComponent(path) } catch { label = path } }
+  return `<a href="${esc(SITE + path)}">${esc(label)}</a>`
+}
+
 const SERVICE_TEXT = { consult: 'Консультація', write_manager: 'Написати менеджеру' }
 
 function managerCard(lead, a) {
   const lines = [`📊 <b>Звідки клієнт</b> · звернення #${lead.id}`, `Джерело: ${esc(a.source)}`]
   if (a.campaign) lines.push(`Кампанія: ${esc(a.campaign)}`)
-  if (a.page) lines.push(`Кнопка на сторінці: ${esc(a.page)}`)
-  if (a.landing && a.landing !== a.page) lines.push(`Вхід на сайт: ${esc(a.landing)}`)
+  if (a.page) lines.push(`Кнопка на сторінці: ${pageLink(a.page)}`)
+  if (a.landing && a.landing !== a.page) lines.push(`Вхід на сайт: ${pageLink(a.landing)}`)
   if (a.first) lines.push(`Перший візит: ${esc(a.first)}`)
   return lines.join('\n')
 }
@@ -161,7 +172,7 @@ function summaryText(lead, a) {
     `📊 ${esc(a.source)}`,
   ]
   if (a.campaign) lines.push(`🎯 ${esc(a.campaign)}`)
-  if (a.page) lines.push(`📄 ${esc(a.page)}`)
+  if (a.page) lines.push(`📄 ${pageLink(a.page)}`)
   if (lead.service) lines.push(`🧩 ${esc(SERVICE_TEXT[lead.service] || lead.service)}`)
   return lines.join('\n')
 }
