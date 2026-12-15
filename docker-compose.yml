@@ -28,6 +28,15 @@ services:
       # lives on tjheatpump.com.ua, so call cards go to that topic, apart from the
       # termojet forms topic above. Empty → calls fall back to notifyLead default.
       - TELEGRAM_CALLS_THREAD_ID=${TELEGRAM_CALLS_THREAD_ID:-}
+      # Атрибуція звернень у Telegram (TELEGRAM-ATTRIBUTION-TZ.md, backend/routes/tg.js).
+      # TG_ATTR_SECRET — спільний секрет із ботом (tjheatpump api-config.php TG_ATTR_SECRET);
+      #   порожній → ендпоінти бота /api/tg/start|lead|phone віддають 503.
+      # GA4_* — Measurement Protocol (GA4 → Адмін → Потоки даних → API secrets);
+      #   порожні → серверні telegram_start/telegram_lead у GA4 не шлються, решта працює.
+      - TG_ATTR_SECRET=${TG_ATTR_SECRET:-}
+      - TG_BOT_USERNAME=${TG_BOT_USERNAME:-termojet_ua_bot}
+      - GA4_MEASUREMENT_ID=${GA4_MEASUREMENT_ID:-}
+      - GA4_API_SECRET=${GA4_API_SECRET:-}
       # CORS allowlist override (comma-separated). Defaults in server.js cover the domain + current IP.
       - CORS_ORIGINS=${CORS_ORIGINS:-}
       # Nova Poshta API key (кабінет НП → Налаштування → Безпека → Ключі API).

@@ -443,5 +443,60 @@ migrateSpecsArticle()
 migrateI18n()
 migratePortfolioCols()
 seedPortfolio()
+setupTelegramAttribution()
+
+// Атрибуція звернень у Telegram-чаті (TELEGRAM-ATTRIBUTION-TZ.md).
+// tg_clicks — одне натискання кнопки Telegram на сайті (токен для ?start=…);
+// tg_leads  — одне звернення в боті (створюється на /start, lead_at — перша змістовна дія);
+// tg_updates — ідемпотентність: подія бота з тим самим update_id обробляється один раз.
+function setupTelegramAttribution() {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS tg_clicks (
+      id            INTEGER PRIMARY KEY AUTOINCREMENT,
+      token         TEXT NOT NULL UNIQUE,
+      created_at    TEXT NOT NULL,
+      expires_at    TEXT NOT NULL,
+      lang          TEXT DEFAULT '',
+      placement     TEXT DEFAULT '',
+      page_url      TEXT DEFAULT '',
+      landing_url   TEXT DEFAULT '',
+      referrer      TEXT DEFAULT '',
+      utm           TEXT DEFAULT '{}',
+      ad_ids        TEXT DEFAULT '{}',
+      first_touch   TEXT DEFAULT '{}',
+      last_touch    TEXT DEFAULT '{}',
+      ga_client_id  TEXT DEFAULT '',
+      ga_session_id TEXT DEFAULT '',
+      event_id      TEXT DEFAULT '',
+      user_agent    TEXT DEFAULT '',
+      used_by_tg_id TEXT DEFAULT '',
+      used_at       TEXT DEFAULT ''
+    );
+    CREATE TABLE IF NOT EXISTS tg_leads (
+      id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+      click_id           INTEGER,
+      attribution_status TEXT NOT NULL,
+      tg_user_id         TEXT NOT NULL,
+      tg_name            TEXT DEFAULT '',
+      tg_username        TEXT DEFAULT '',
+      phone              TEXT DEFAULT '',
+      start_at           TEXT NOT NULL,
+      lead_at            TEXT DEFAULT '',
+      first_msg_type     TEXT DEFAULT '',
+      service            TEXT DEFAULT '',
+      status             TEXT DEFAULT 'new',
+      ga_start_sent      INTEGER DEFAULT 0,
+      ga_lead_sent       INTEGER DEFAULT 0,
+      crm_synced_at      TEXT DEFAULT '',
+      crm_error          TEXT DEFAULT ''
+    );
+    CREATE INDEX IF NOT EXISTS idx_tg_leads_user ON tg_leads (tg_user_id, id);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_tg_leads_click ON tg_leads (click_id) WHERE click_id IS NOT NULL;
+    CREATE TABLE IF NOT EXISTS tg_updates (
+      update_key  TEXT PRIMARY KEY,
+      created_at  TEXT NOT NULL
+    );
+  `)
+}
 
 module.exports = db

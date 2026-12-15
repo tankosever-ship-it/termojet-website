@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { Download, FileSpreadsheet, Phone, Send, ArrowRight } from 'lucide-react'
 import { useApp } from '../context/AppContext'
 import SEO from '../components/SEO'
+import { openTelegram, telegramHref } from '../utils/telegram'
 
 // Сторінка існує заради посилання, яке шлють партнерам: месенджери будують картку
 // з og-тегів HTML, а прямий лінк на .xlsx ніякого HTML не має, тож показував би
@@ -31,7 +32,7 @@ const WHATS_INSIDE = [
 ]
 
 export default function PraysPage() {
-  const { siteSettings } = useApp()
+  const { siteSettings, lang } = useApp()
   const phone = siteSettings?.phone || '+380 (50) 450 64 24'
   const tel = phone.replace(/[^\d+]/g, '')
 
@@ -114,8 +115,9 @@ export default function PraysPage() {
                 style={{ borderColor: 'var(--border)' }}>
                 <Phone size={18} style={{ color: 'var(--accent)' }} /> {phone}
               </a>
-              <a href={siteSettings?.telegram || 'https://t.me/termojet_ua_bot?start=termojet'}
+              <a href={telegramHref(siteSettings?.telegram)}
                 target="_blank" rel="noopener noreferrer"
+                onClick={e => openTelegram(e, { placement: 'prays', lang: lang || 'uk', fallback: telegramHref(siteSettings?.telegram) })}
                 className="inline-flex items-center gap-3 px-5 py-4 border font-semibold text-[15px] hover:bg-[var(--bg-subtle)] transition-colors"
                 style={{ borderColor: 'var(--border)' }}>
                 <Send size={18} style={{ color: 'var(--accent)' }} /> Написати в Telegram

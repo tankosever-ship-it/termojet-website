@@ -1,6 +1,7 @@
 import { Phone } from 'lucide-react'
 import { useApp } from '../context/AppContext'
 import { useT } from '../i18n/useT'
+import { openTelegram, telegramHref } from '../utils/telegram'
 
 // Інлайн Telegram-іконка (у lucide немає бренд-іконки)
 function TelegramIcon({ size = 20 }) {
@@ -11,15 +12,13 @@ function TelegramIcon({ size = 20 }) {
   )
 }
 
-// Спільний бот @termojet_ua_bot; ?start=termojet → менеджер бачить мітку 🔵 Termojet.
-// Fallback на випадок, якщо в налаштуваннях (БД) telegram порожній.
-const DEFAULT_TG = 'https://t.me/termojet_ua_bot?start=termojet'
+// Спільний бот @termojet_ua_bot. Клік → короткий токен атрибуції (utils/telegram.js);
+// href — запасне посилання ?start=termojet (без JS / ctrl-клік / сервер недоступний).
 
 export default function FloatingActions() {
-  const { siteSettings } = useApp()
+  const { siteSettings, lang } = useApp()
   const t = useT()
-  const tg = (siteSettings.telegram || '').trim() || DEFAULT_TG
-  const tgHref = tg.startsWith('http') ? tg : `https://t.me/${tg.replace(/^@/, '')}`
+  const tgHref = telegramHref(siteSettings.telegram)
 
   return (
     <div className="fixed right-4 z-40 flex flex-col gap-3 md:right-6 bottom-[calc(64px+env(safe-area-inset-bottom,12px)+16px)] md:bottom-8">
@@ -29,6 +28,7 @@ export default function FloatingActions() {
           href={tgHref}
           target="_blank"
           rel="noopener noreferrer"
+          onClick={e => openTelegram(e, { placement: 'floating', lang, fallback: tgHref })}
           className="w-12 h-12 text-white rounded-full shadow-lg flex items-center justify-center hover:scale-110 transition-transform"
           style={{ background: '#229ED9' }}
           aria-label="Telegram"

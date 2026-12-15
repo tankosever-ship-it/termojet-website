@@ -223,6 +223,10 @@ app.use('/api/np', npLimiter, require('./routes/novaposhta'))
 app.use('/api/upload', require('./routes/upload'))
 // Binotel API PUSH: вхідний дзвінок → лід у CRM + Telegram (backend/routes/binotel.js)
 app.use('/api/webhooks/binotel', binotelLimiter, require('./routes/binotel'))
+// Атрибуція звернень у Telegram: /click — публічний (сайт), /start|lead|phone — бот за X-TG-Secret
+// Окремий ліміт: кліки Telegram не мають з'їдати бюджет замовлень (спільний IP мобільних мереж)
+app.use('/api/tg/click', rateLimit({ windowMs: 60 * 1000, max: 60, standardHeaders: true, legacyHeaders: false }))
+app.use('/api/tg', require('./routes/tg'))
 
 // Заховані мови: /pl/catalog/... → 301 на ту саму сторінку українською.
 // Стоїть ДО мовних SSR-роутів і catch-all, інакше /pl встиг би віддати 404.

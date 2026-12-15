@@ -871,3 +871,6 @@
     }
   }
 }
+
+/* Кнопка Telegram: поки сервер видає посилання з атрибуцією (utils/telegram.js) */
+a[aria-busy="true"] { opacity: .6; cursor: progress; }
